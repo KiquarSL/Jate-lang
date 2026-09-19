@@ -48,61 +48,60 @@ pub fn is_whitespace(c: char) -> bool {
 pub struct Cursor<'a> {
     chars: Chars<'a>,
     /// Current token length
-    token_len: u32,
+    pos: u32,
 }
 
 impl<'a> Cursor<'a> {
     pub fn new(input: &'a str) -> Self {
         Self {
             chars: input.chars(),
-            token_len: 0,
+            pos: 0,
         }
     }
 
     pub fn advance_token(&mut self) -> Token {
+        let pos = self.pos;
         let Some(first) = self.bump() else {
-            return Token::new(TokenKind::Eof, 0);
+            return Token::new(TokenKind::Eof, 0, 0);
         };
 
         if is_whitespace(first) {
-            return self.whitespace();
+            return self.whitespace(pos);
         }
 
         let kind = match first {
-            '+' => TokenKind::Plus,
-            '*' => TokenKind::Star,
-            '(' => TokenKind::LParen,
-            ')' => TokenKind::RParen,
-            '{' => TokenKind::LBrace,
-            '}' => TokenKind::RBrace,
-            '[' => TokenKind::LBracket,
-            ']' => TokenKind::RBracket,
-            '^' => TokenKind::Caret,
-            ';' => TokenKind::Semi,
-            '?' => TokenKind::Question,
+            '+' => (1, TokenKind::Plus),
+            '*' => (1, TokenKind::Star),
+            '(' => (1, TokenKind::LParen),
+            ')' => (1, TokenKind::RParen),
+            '{' => (1, TokenKind::LBrace),
+            '}' => (1, TokenKind::RBrace),
+            '[' => (1, TokenKind::LBracket),
+            ']' => (1, TokenKind::RBracket),
+            '^' => (1, TokenKind::Caret),
+            ';' => (1, TokenKind::Semi),
+            '?' => (1, TokenKind::Question),
             '-' => self.minus(),
             '>' => self.gt(),
             '<' => self.lt(),
             '|' => self.pipe(),
             '&' => self.amp(),
-            '/' => self.slash(),
+            '/' => self.slash(pos),
             '!' => self.bang(),
             '.' => self.dot(),
             ':' => self.colon(),
             '=' => self.assign(),
-            '\'' => self.char_lit(),
-            '"' => self.string(),
-            'a'..='z' | 'A'..='Z' => self.ident(),
-            '0'..='9' => self.number(),
-            _ => TokenKind::Invalid,
+            '\'' => self.char_lit(pos),
+            '"' => self.string(pos),
+            'a'..='z' | 'A'..='Z' => self.ident(pos),
+            '0'..='9' => self.number(pos),
+            _ => (1, TokenKind::Invalid),
         };
-        let token_len = self.token_len;
-        self.token_len = 0;
-        return Token::new(kind, token_len);
+        return Token::new(kind.1, pos, kind.0);
     }
 
     fn bump(&mut self) -> Option<char> {
-        self.token_len += 1;
+        self.pos += 1;
         self.chars.next()
     }
 
@@ -112,40 +111,38 @@ impl<'a> Cursor<'a> {
     }
 
     /// Skip all types whitespaces
-    fn whitespace(&mut self) -> Token {
+    fn whitespace(&mut self, start: u32) -> Token {
         while let Some(first) = self.first() {
             if !is_whitespace(first) {
                 break;
             }
             self.bump();
         }
-        let token_len = self.token_len;
-        self.token_len = 0;
-        return Token::new(TokenKind::Whitespace, token_len);
+        return Token::new(TokenKind::Whitespace, start, self.pos - start);
     }
 
     /// `!` `!?` `!=`
-    fn bang(&mut self) -> TokenKind {
+    fn bang(&mut self) -> (u32, TokenKind) {
         let Some(first) = self.first() else {
-            return TokenKind::Bang;
+            return (1, TokenKind::Bang);
         };
         match first {
             '?' => {
                 self.bump();
-                return TokenKind::Unwrap;
+                return (2, TokenKind::Unwrap);
             }
             '=' => {
                 self.bump();
-                return TokenKind::Ne;
+                return (2, TokenKind::Ne);
             }
-            _ => TokenKind::Bang,
+            _ => (1, TokenKind::Bang),
         }
     }
 
     /// `'c'`
-    fn char_lit(&mut self) -> TokenKind {
+    fn char_lit(&mut self, start: u32) -> (u32, TokenKind) {
         let Some(first) = self.first() else {
-            return TokenKind::Literal(LiteralKind::InvalidChar);
+            return (0, TokenKind::Literal(LiteralKind::InvalidChar));
         };
         if first == '\\' {
             self.bump();
@@ -155,50 +152,57 @@ impl<'a> Cursor<'a> {
         }
         if let Some(first) = self.bump() {
             if first != '\'' {
-                return TokenKind::Literal(LiteralKind::UnterminatedChar);
+                return (
+                    self.pos - start,
+                    TokenKind::Literal(LiteralKind::UnterminatedChar),
+                );
             }
-            return TokenKind::Literal(LiteralKind::Char);
+            return (self.pos - start, TokenKind::Literal(LiteralKind::Char));
         } else {
-            return TokenKind::Literal(LiteralKind::InvalidChar);
+            return (
+                self.pos - start,
+                TokenKind::Literal(LiteralKind::InvalidChar),
+            );
         }
     }
 
     /// `.` `..` `..=
-    fn dot(&mut self) -> TokenKind {
+    fn dot(&mut self) -> (u32, TokenKind) {
         let Some(first) = self.first() else {
-            return TokenKind::Dot;
+            return (1, TokenKind::Dot);
         };
         if first == '.' {
             self.bump();
             let Some(second) = self.first() else {
-                return TokenKind::Range;
+                return (2, TokenKind::Range);
             };
             match second {
                 '=' => {
                     self.bump();
-                    return TokenKind::RangeInclude;
+                    return (3, TokenKind::RangeInclude);
                 }
-                _ => TokenKind::Range,
+                _ => (2, TokenKind::Range),
             }
         } else {
-            return TokenKind::Dot;
+            return (1, TokenKind::Dot);
         }
     }
 
     /// `/` `//` `/*`
-    fn slash(&mut self) -> TokenKind {
+    fn slash(&mut self, start: u32) -> (u32, TokenKind) {
         let Some(first) = self.first() else {
-            return TokenKind::Slash;
+            return (1, TokenKind::Slash);
         };
         match first {
             '/' => {
                 self.bump();
-                while let Some(current) = self.bump() {
+                while let Some(current) = self.first() {
                     if current == '\n' {
                         break;
                     }
+                    self.bump();
                 }
-                return TokenKind::LineComment;
+                return (self.pos - start, TokenKind::LineComment);
             }
             '*' => {
                 self.bump();
@@ -212,58 +216,58 @@ impl<'a> Cursor<'a> {
                     }
                     last = first;
                 }
-                return TokenKind::BlockComment;
+                return (self.pos - start, TokenKind::BlockComment);
             }
-            _ => TokenKind::Slash,
+            _ => (1, TokenKind::Slash),
         }
     }
 
     /// `:` `:=` `::`
-    fn colon(&mut self) -> TokenKind {
+    fn colon(&mut self) -> (u32, TokenKind) {
         let Some(first) = self.first() else {
-            return TokenKind::Colon;
+            return (1, TokenKind::Colon);
         };
         match first {
             '=' => {
                 self.bump();
-                return TokenKind::Declare;
+                return (2, TokenKind::Declare);
             }
             ':' => {
                 self.bump();
-                return TokenKind::Path;
+                return (2, TokenKind::Path);
             }
-            _ => TokenKind::Colon,
+            _ => (1, TokenKind::Colon),
         }
     }
 
     /// `=` `==`
-    fn assign(&mut self) -> TokenKind {
+    fn assign(&mut self) -> (u32, TokenKind) {
         let Some(first) = self.first() else {
-            return TokenKind::Assign;
+            return (1, TokenKind::Assign);
         };
         if first == '=' {
             self.bump();
-            return TokenKind::Eq;
+            return (2, TokenKind::Eq);
         } else {
-            return TokenKind::Assign;
+            return (1, TokenKind::Assign);
         }
     }
 
     /// `-` `->`
-    fn minus(&mut self) -> TokenKind {
+    fn minus(&mut self) -> (u32, TokenKind) {
         let Some(first) = self.first() else {
-            return TokenKind::Minus;
+            return (1, TokenKind::Minus);
         };
         if first == '>' {
             self.bump();
-            return TokenKind::Arrow;
+            return (2, TokenKind::Arrow);
         } else {
-            return TokenKind::Minus;
+            return (1, TokenKind::Minus);
         }
     }
 
     /// `"..."`
-    fn string(&mut self) -> TokenKind {
+    fn string(&mut self, start: u32) -> (u32, TokenKind) {
         let mut found_close = false;
         while let Some(current) = self.bump() {
             if current == '\\' {
@@ -279,11 +283,11 @@ impl<'a> Cursor<'a> {
         } else {
             LiteralKind::UnterminatedString
         };
-        return TokenKind::Literal(literal_kind);
+        return (self.pos - start, TokenKind::Literal(literal_kind));
     }
 
     /// `123` `123.45`
-    fn number(&mut self) -> TokenKind {
+    fn number(&mut self, start: u32) -> (u32, TokenKind) {
         let mut has_dot = false;
         let mut is_invalid = false;
         while let Some(current) = self.first() {
@@ -307,11 +311,11 @@ impl<'a> Cursor<'a> {
         } else {
             LiteralKind::Int
         };
-        return TokenKind::Literal(lit_kind);
+        return (self.pos - start, TokenKind::Literal(lit_kind));
     }
 
     /// Identifier, keyword or prefix with value, e.g., `continue`, `myVar` or prefix with string `f"format string"`
-    fn ident(&mut self) -> TokenKind {
+    fn ident(&mut self, start: u32) -> (u32, TokenKind) {
         while let Some(current) = self.first() {
             match current {
                 'a'..='z' | 'A'..='Z' | '_' => {
@@ -319,73 +323,79 @@ impl<'a> Cursor<'a> {
                         continue;
                     };
                     if current == 'f' && first == '"' {
-                        self.string(); // Skips string
-                        return TokenKind::Literal(LiteralKind::String(StrPrefix::Format));
+                        self.string(0); // Skips string
+                        return (
+                            self.pos - start,
+                            TokenKind::Literal(LiteralKind::String(StrPrefix::Format)),
+                        );
                     } else if current == 'r' && first == '"' {
-                        self.string(); // Skips string
-                        return TokenKind::Literal(LiteralKind::String(StrPrefix::Raw));
+                        self.string(0); // Skips string
+                        return (
+                            self.pos - start,
+                            TokenKind::Literal(LiteralKind::String(StrPrefix::Raw)),
+                        );
                     }
                     continue;
                 }
                 _ => break,
             }
         }
-        return TokenKind::Ident;
+        return (self.pos - start, TokenKind::Ident);
     }
 
     /// `>` `>=`
-    fn gt(&mut self) -> TokenKind {
+    fn gt(&mut self) -> (u32, TokenKind) {
         let Some(first) = self.first() else {
-            return TokenKind::Colon;
+            return (1, TokenKind::Gt);
         };
         match first {
             '=' => {
                 self.bump();
-                return TokenKind::Ge;
+                return (2, TokenKind::Ge);
             }
-            _ => TokenKind::Le,
+            _ => (1, TokenKind::Gt),
         }
     }
 
     /// `<` `<=`
-    fn lt(&mut self) -> TokenKind {
+    fn lt(&mut self) -> (u32, TokenKind) {
         let Some(first) = self.first() else {
-            return TokenKind::Colon;
+            return (1, TokenKind::Lt);
         };
         match first {
             '=' => {
                 self.bump();
-                return TokenKind::Le;
+                return (2, TokenKind::Le);
             }
-            _ => TokenKind::Lt,
+            _ => (1, TokenKind::Lt),
         }
     }
 
     /// `&` `&&`
-    fn amp(&mut self) -> TokenKind {
+    fn amp(&mut self) -> (u32, TokenKind) {
         let Some(first) = self.first() else {
-            return TokenKind::Amp;
+            return (1, TokenKind::Amp);
         };
         match first {
             '&' => {
                 self.bump();
-                return TokenKind::And;
+                return (2, TokenKind::And);
             }
-            _ => TokenKind::Amp,
+            _ => (1, TokenKind::Amp),
         }
     }
 
     /// `|` `||`
-    fn pipe(&mut self) -> TokenKind {
+    fn pipe(&mut self) -> (u32, TokenKind) {
         let Some(first) = self.first() else {
-            return TokenKind::Pipe;
+            return (1, TokenKind::Pipe);
         };
         match first {
             '|' => {
                 self.bump();
-                return TokenKind::Or;
+                return (2, TokenKind::Or);
             }
-            _ => TokenKind::Pipe,
+            _ => (1, TokenKind::Pipe),
         }
     }
 }

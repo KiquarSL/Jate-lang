@@ -1,6 +1,5 @@
-use crate::{TokenItem, TokenStream};
-use jate_ast::{BinOp, Expr, ExprKind, Stmt, UnOp, expr};
-use jate_error::{Diagnostic, diag, span};
+use jate_ast::{expr, BinOp, Expr, ExprKind, Stmt, UnOp};
+use jate_error::{diag, span, Diagnostic};
 use jate_lexer::{LiteralKind, StrPrefix, Token, TokenKind};
 use jate_session::SourceFile;
 
@@ -32,21 +31,75 @@ macro_rules! get_token_from_item {
 pub type StmtItem = Option<Result<Stmt, Vec<Diagnostic>>>;
 pub type ExprItem = Option<Result<Expr, Diagnostic>>;
 
+/// Type of token
+/// Option wrapper for check ends of stream
+/// Result wrapper for get token or diagnostic
+pub type TokenItem = Option<Result<Token, Diagnostic>>;
+
 pub fn parse(
     stream: Box<dyn Iterator<Item = Token>>,
     source: &SourceFile,
 ) -> impl Iterator<Item = StmtItem> {
-    let stream = TokenStream::new(stream);
-    let mut cursor = AstCursor { stream, source };
+    let mut cursor = AstCursor::new(source, stream);
     return std::iter::from_fn(move || cursor.advance_stmt());
 }
 
 pub(crate) struct AstCursor<'a> {
-    pub stream: TokenStream,
     pub source: &'a SourceFile,
+    stream: Box<dyn Iterator<Item = Token>>,
+    next_token: Option<TokenItem>,
+    pub pos: u32,
 }
 
 impl<'a> AstCursor<'a> {
+    pub fn new(source: &'a SourceFile, stream: Box<dyn Iterator<Item = Token>>) -> AstCursor<'a> {
+        let mut cursor = AstCursor {
+            stream,
+            source,
+            pos: 0,
+            next_token: None,
+        };
+        // Загружаем первый токен
+        if let Some(token) = cursor.stream.next() {
+            cursor.next_token = Some(Some(cursor.check(token)));
+        }
+        cursor
+    }
+
+    /// See current token
+    pub fn first(&mut self) -> TokenItem {
+        self.next_token.clone()?
+    }
+
+    /// Lazy get token item or error if invalid token
+    pub fn advance(&mut self) -> TokenItem {
+        let current = self.next_token.clone();
+        
+        if let Some(token) = self.stream.next() {
+            self.pos += token.len;
+            self.next_token = Some(Some(self.check(token)));
+        } else {
+            self.next_token = None;
+        }
+        
+        current?
+    }
+
+    fn skip_whitespaces(&mut self) -> Option<Diagnostic> {
+        while let Some(token_res) = self.first() {
+            match token_res {
+                Ok(token) => match token.kind {
+                    TokenKind::Whitespace | TokenKind::LineComment | TokenKind::BlockComment => {
+                        self.advance();
+                    }
+                    _ => break,
+                },
+                Err(err) => return Some(err),
+            }
+        }
+        None
+    }
+
     pub fn advance_stmt(&mut self) -> Option<StmtItem> {
         todo!()
     }
@@ -63,12 +116,12 @@ impl<'a> AstCursor<'a> {
         let mut path = vec![];
         while let Some(token_res) = self.first() {
             let token = token_res?;
-            self.skip_whitespaces();
+           // self.skip_whitespaces();
             if token.kind == TokenKind::Ident {
-                let ident = self.source.get_word(self.stream.pos, token.len);
+                let ident = self.source.get_word(self.pos, token.len);
                 path.push(ident);
                 self.advance();
-                self.skip_whitespaces();
+                //self.skip_whitespaces();
 
                 match self.first() {
                     Some(token_res) => {
@@ -86,36 +139,61 @@ impl<'a> AstCursor<'a> {
         }
         Ok(expr!(
             ExprKind::Ident(path),
-            span!(start, self.stream.pos - start - 1)
+            span!(start, self.pos - start - 1)
         ))
     }
 
-    fn skip_whitespaces(&mut self) -> Option<Diagnostic> {
-        while let Some(token_res) = self.first() {
-            match token_res {
-                Ok(token) => match token.kind {
-                    TokenKind::Whitespace | TokenKind::LineComment | TokenKind::BlockComment => {
-                        self.advance();
+    /// Check token
+    /// Return token if success
+    /// Return Diagnostic if failure
+    fn check(&self, token: Token) -> Result<Token, Diagnostic> {
+        match token.kind {
+            TokenKind::Literal(LiteralKind::UnterminatedChar) => Err(diag!(
+                "E0001",
+                span!(self.pos, token.len),
+                "Unterminated char"
+            )),
+            TokenKind::Literal(LiteralKind::InvalidChar) => Err(diag!(
+                "E0002",
+                span!(self.pos, token.len),
+                "Invalid char literal"
+            )),
+            TokenKind::Literal(LiteralKind::UnterminatedString) => Err(diag!(
+                "E0003",
+                span!(self.pos, token.len),
+                "Unterminated string"
+            )),
+            TokenKind::Invalid => Err(diag!("E0004", span!(self.pos, token.len), "Invalid symbol")),
+            TokenKind::Literal(LiteralKind::InvalidFloat) => Err(diag!(
+                "E0005",
+                span!(self.pos, token.len),
+                "Invalid float literal"
+            )),
+            _ => Ok(token),
+        }
+    }
+
+    /// Eat all tokens while not found `kind`
+    /// Using for skip tokens
+    pub fn eat(&mut self, kind: TokenKind) -> Vec<Diagnostic> {
+        let mut diags = vec![];
+        while let Some(token) = self.advance() {
+            match token {
+                Ok(ok) => {
+                    if ok.kind == kind {
+                        break;
                     }
-                    _ => break,
-                },
-                Err(err) => return Some(err),
+                }
+                Err(diag) => {
+                    diags.push(diag);
+                }
             }
         }
-        return None;
-    }
-
-    fn advance(&mut self) -> TokenItem {
-        return self.stream.advance();
-    }
-
-    /// Recusrion variant of first for skip whitespaces
-    pub(crate) fn first(&mut self) -> TokenItem {
-        return self.stream.first();
+        return diags;
     }
 
     fn advance_get_word(&mut self, token: Token) -> (u32, String) {
-        let pos = self.stream.pos;
+        let pos = self.pos;
         let _ = self.advance();
         let s = self.source.get_word(pos, token.len);
         (pos, s)
@@ -149,7 +227,7 @@ impl<'a> AstCursor<'a> {
             };
 
             let _ = self.advance();
-            let start = self.stream.pos;
+            let start = self.pos;
             let right = get_expr_from_item!(self.comparison());
 
             left = expr!(ExprKind::Bin(left, op, right), span!(start, token_op.len));
@@ -179,7 +257,7 @@ impl<'a> AstCursor<'a> {
             };
 
             let _ = self.advance();
-            let start = self.stream.pos;
+            let start = self.pos;
             let right = get_expr_from_item!(self.additive());
 
             left = expr!(ExprKind::Bin(left, op, right), span!(start, token_op.len));
@@ -199,7 +277,7 @@ impl<'a> AstCursor<'a> {
             };
 
             let _ = self.advance();
-            let start = self.stream.pos;
+            let start = self.pos;
             let right = get_expr_from_item!(self.multiplicative());
 
             left = expr!(ExprKind::Bin(left, op, right), span!(start, token_op.len));
@@ -219,7 +297,7 @@ impl<'a> AstCursor<'a> {
             };
 
             let _ = self.advance();
-            let start = self.stream.pos;
+            let start = self.pos;
             let right = get_expr_from_item!(self.unary());
 
             left = expr!(ExprKind::Bin(left, op, right), span!(start, token_op.len));
@@ -231,7 +309,7 @@ impl<'a> AstCursor<'a> {
     /// Supported operators: `!` - not, `-` - negative
     fn unary(&mut self) -> ExprItem {
         let token = get_token_from_item!(self.first());
-        let start = self.stream.pos;
+        let start = self.pos;
         match token.kind {
             TokenKind::Bang => {
                 let _bang = self.advance()?;
@@ -239,7 +317,7 @@ impl<'a> AstCursor<'a> {
 
                 Some(Ok(expr!(
                     ExprKind::Unary(UnOp::Not, expr),
-                    span!(start, self.stream.pos - start)
+                    span!(start, self.pos - start)
                 )))
             }
             TokenKind::Minus => {
@@ -248,7 +326,7 @@ impl<'a> AstCursor<'a> {
 
                 Some(Ok(expr!(
                     ExprKind::Unary(UnOp::Neg, expr),
-                    span!(start, self.stream.pos - start)
+                    span!(start, self.pos - start)
                 )))
             }
             _ => self.postfix(),
@@ -259,13 +337,13 @@ impl<'a> AstCursor<'a> {
     /// Supported operators: `!?` - unwrap
     pub(crate) fn postfix(&mut self) -> ExprItem {
         let expr_item = self.primary();
-        let start = self.stream.pos;
+        let start = self.pos;
         match get_token_from_item!(self.first()).kind {
             TokenKind::Unwrap => {
                 let _unwrap = self.advance()?;
                 Some(Ok(expr!(
                     ExprKind::Unwrap(get_expr_from_item!(expr_item)),
-                    span!(start, self.stream.pos - start)
+                    span!(start, self.pos - start)
                 )))
             }
             _ => expr_item,
@@ -274,9 +352,7 @@ impl<'a> AstCursor<'a> {
 
     /// Parse source value
     pub(crate) fn primary(&mut self) -> ExprItem {
-        self.skip_whitespaces();
         let token = get_expr_from_item!(self.first());
-
         match token.kind {
             TokenKind::Literal(LiteralKind::Int) => {
                 let (pos, s) = self.advance_get_word(token);
@@ -295,7 +371,7 @@ impl<'a> AstCursor<'a> {
                 Some(word_to_string(&s, token, pos, prefix))
             }
             TokenKind::Ident => {
-                let pos = self.stream.pos;
+                let pos = self.pos;
                 let s = self.source.get_word(pos, token.len);
                 let span = span!(pos, token.len);
                 Some(match s.as_str() {
@@ -316,7 +392,7 @@ impl<'a> AstCursor<'a> {
             }
             TokenKind::LParen => {
                 let _ = self.advance()?;
-                let pos = self.stream.pos;
+                let pos = self.pos;
                 let expr = self.expr();
                 let token = get_expr_from_item!(self.advance());
                 match token.kind {
@@ -340,7 +416,7 @@ impl<'a> AstCursor<'a> {
             }
             _ => Some(Err(diag!(
                 "E0006",
-                span!(self.stream.pos, 1),
+                span!(self.pos, 1),
                 vec![],
                 "Expacted value, found: {:?}",
                 token
@@ -382,7 +458,7 @@ pub(crate) fn word_to_float(s: &str, token: Token, pos: u32) -> Result<Expr, Dia
 pub(crate) fn escape_symbol(s: &str, pos: u32, len: u32) -> Result<char, Diagnostic> {
     Ok(match s {
         "\\t" => '\t',
-		"\\n" => '\n',
+        "\\n" => '\n',
         "\\r" => '\r',
         "\\0" => '\0',
         "\\\\" => '\\',

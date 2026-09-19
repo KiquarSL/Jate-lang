@@ -4,13 +4,14 @@
 /// Does't have position
 #[derive(Debug, Clone, Copy)]
 pub struct Token {
+    pub pos: u32,
     pub len: u32,
     pub kind: TokenKind,
 }
 
 impl Token {
-    pub fn new(kind: TokenKind, len: u32) -> Self {
-        Self { kind, len }
+    pub fn new(kind: TokenKind, pos: u32, len: u32) -> Self {
+        Self { kind, pos, len }
     }
 }
 

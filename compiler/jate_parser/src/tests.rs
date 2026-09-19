@@ -31,11 +31,8 @@ fn test_parser_primary() {
     let input = "123 ident::some true 3.14 'c' '\\t' (2)";
     let source = SourceFile::new("main.jate".into(), input.into());
     let tokens = tokenize(input);
-    let stream = TokenStream::new(Box::new(tokens));
-    let mut cursor = AstCursor {
-        stream,
-        source: &source,
-    };
+
+    let mut cursor = AstCursor::new(&source, Box::new(tokens));
 
     let expected = vec![
         expr!(ExprKind::Int(123), span!(0, 3)),
