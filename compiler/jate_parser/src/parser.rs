@@ -1,5 +1,5 @@
-use jate_ast::{Expr, ExprKind, Stmt, expr};
-use jate_error::{Diagnostic, diag, span,errcodes::ErrCode};
+use jate_ast::{Expr, ExprKind, Stmt, expr, pos};
+use jate_error::{Diagnostic, diag, span, errcodes::ErrCode};
 use jate_lexer::{LiteralKind, StrPrefix, Token, TokenKind};
 use jate_session::SourceFile;
 
@@ -24,11 +24,15 @@ pub(crate) struct AstCursor<'a> {
 
 impl<'a> AstCursor<'a> {
     pub fn new(source: &'a SourceFile, stream: Box<dyn Iterator<Item = Token>>) -> AstCursor<'a> {
-        todo!()
+        let mut ascu = AstCursor {
+            source, stream, pos: 0, next_token: None,
+        };
+        ascu.advance();
+        return ascu;
     }
 
     /// See current token
-    pub fn first(&mut self) -> TokenItem {
+    pub fn current(&mut self) -> TokenItem {
         todo!()
     }
 
@@ -122,7 +126,7 @@ impl<'a> AstCursor<'a> {
 /// Return diagnostic if failed
 pub(crate) fn word_to_int(s: &str, token: Token, pos: u32) -> Result<Expr, Diagnostic> {
     match s.parse::<i64>() {
-        Ok(num) => Ok(expr!(ExprKind::Int(num), span!(pos, token.len))),
+        Ok(num) => Ok(expr!(ExprKind::Int(num), pos!(pos, token.len))),
         Err(err) => Err(diag!(
             ErrCode::FailedParseValue,
             span!(pos, token.len),
@@ -134,12 +138,12 @@ pub(crate) fn word_to_int(s: &str, token: Token, pos: u32) -> Result<Expr, Diagn
 /// Transform float literal from text
 /// Return expression if successful
 /// Return diagnostic if failed
-pub(crate) fn word_to_float(s: &str, token: Token, pos: u32) -> Result<Expr, Diagnostic> {
+pub(crate) fn word_to_float(s: &str, token: Token) -> Result<Expr, Diagnostic> {
     match s.parse::<f64>() {
-        Ok(num) => Ok(expr!(ExprKind::Float(num), span!(pos, token.len))),
+        Ok(num) => Ok(expr!(ExprKind::Float(num), span!(token.pos, token.len))),
         Err(err) => Err(diag!(
             ErrCode::FailedParseValue,
-            span!(pos, token.len),
+            span!(token.pos, token.len),
             "Failed to get float from source: {err}"
         )),
     }
@@ -163,17 +167,17 @@ pub(crate) fn escape_symbol(s: &str, pos: u32, len: u32) -> Result<char, Diagnos
 /// Transform char literal from text
 /// Return expression if successful
 /// Return diagnostic if failed
-pub(crate) fn word_to_char(s: &str, token: Token, pos: u32) -> Result<Expr, Diagnostic> {
+pub(crate) fn word_to_char(s: &str, token: Token) -> Result<Expr, Diagnostic> {
     let inner = &s[1..token.len as usize - 1];
     if inner.len() >= 2 {
-        let escape = escape_symbol(inner, pos, token.len)?;
-        return Ok(expr!(ExprKind::Char(escape), span!(pos, token.len)));
+        let escape = escape_symbol(inner, token.pos, token.len)?;
+        return Ok(expr!(ExprKind::Char(escape), pos!(token.pos, token.len)));
     }
     match inner.chars().next() {
-        Some(c) => Ok(expr!(ExprKind::Char(c), span!(pos, token.len))),
+        Some(c) => Ok(expr!(ExprKind::Char(c), pos!(token.pos, token.len))),
         None => Err(diag!(
             ErrCode::FailedParseValue,
-            span!(pos, token.len),
+            span!(token.pos, token.len),
             "Empty character literal"
         )),
     }
@@ -185,7 +189,6 @@ pub(crate) fn word_to_char(s: &str, token: Token, pos: u32) -> Result<Expr, Diag
 pub(crate) fn word_to_string(
     s: &str,
     token: Token,
-    pos: u32,
     pref: StrPrefix,
 ) -> Result<Expr, Diagnostic> {
     let start = match pref {
@@ -194,5 +197,5 @@ pub(crate) fn word_to_string(
     };
     let end = token.len as usize - 1;
     let s = &s[start..end];
-    Ok(expr!(ExprKind::String(s.into()), span!(pos, token.len)))
+    Ok(expr!(ExprKind::String(s.into()), pos!(token.pos, token.len)))
 }

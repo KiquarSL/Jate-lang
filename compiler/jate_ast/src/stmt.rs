@@ -1,18 +1,17 @@
 //! Declaration of statement node
 
-use crate::expr::Expr;
+use crate::{expr::Expr, Position};
 use crate::{Argument, Block, Ident};
 use jate_ast_ir::Type;
-use jate_error::Span;
 
 /// Create expression and make `boxed kind`
-/// Arguments: StmtKind, Span
+/// Arguments: StmtKind, Position
 #[macro_export]
 macro_rules! stmt {
-    ($kind:expr, $span:expr) => {
+    ($kind:expr, $pos:expr) => {
         stmt::Stmt {
             kind: $kind,
-            span: $span,
+            pos: $pos,
         }
     };
 }
@@ -21,7 +20,7 @@ macro_rules! stmt {
 #[derive(Debug, Clone)]
 pub struct Stmt {
     pub kind: StmtKind,
-    pub span: Span,
+    pub pos: Position,
 }
 
 /// Kind of statement

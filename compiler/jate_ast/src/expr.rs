@@ -1,18 +1,17 @@
 //! Declatation of expression node of AST
 
-use crate::Ident;
+use crate::{Ident, Position};
 
-use jate_error::Span;
 use std::fmt;
 
 /// Create expression and make `boxed kind`
-/// Arguments: ExprKind, Span
+/// Arguments: ExprKind, Position
 #[macro_export]
 macro_rules! expr {
-    ($kind:expr, $span:expr) => {
+    ($kind:expr, $pos:expr) => {
         Expr {
             kind: Box::new($kind),
-            span: $span,
+            pos: $pos,
         }
     };
 }
@@ -21,7 +20,7 @@ macro_rules! expr {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Expr {
     pub kind: Box<ExprKind>,
-    pub span: Span,
+    pub pos: Position,
 }
 
 /// Kind od expression
@@ -154,6 +153,6 @@ impl fmt::Display for ExprKind {
 
 impl fmt::Display for Expr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} ({})", self.kind, self.span)
+        write!(f, "{} ({})", self.kind, self.pos)
     }
 }
