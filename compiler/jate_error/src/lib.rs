@@ -1,4 +1,7 @@
+pub mod errcodes;
+
 use std::fmt;
+use errcodes::ErrCode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum SpanKind {
@@ -33,7 +36,7 @@ pub struct Help {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diagnostic {
     pub message: String,
-    pub err_code: String,
+    pub err_code: ErrCode,
     pub span: Span,
     pub helps: Vec<Help>,
 }
@@ -44,25 +47,13 @@ pub struct Diagnostic {
 
 1. Message, error code, span, helps
 2. Message, error code, span
-
-# Example
-
-```
-use jate_error::{diag, span, SpanKind, Diagnostic};
-
-let diagnostic = diag!(
-    "E0001",
-    span!(10, 3, SpanKind::Point),
-    "Undefined variable"
-);
-```
 */
 #[macro_export]
 macro_rules! diag {
     ($err_code: expr, $span: expr, $helps: expr, $($arg:tt)*) => {
         Diagnostic {
             message: format!($($arg)*),
-            err_code: $err_code.into(),
+            err_code: $err_code,
             span: $span,
             helps: $helps,
         }

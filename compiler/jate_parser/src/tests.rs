@@ -30,9 +30,9 @@ macro_rules! assert_expr_eq {
 fn test_parser_primary() {
     let input = "123 ident::some true 3.14 'c' '\\t' (2)";
     let source = SourceFile::new("main.jate".into(), input.into());
-    let tokens = tokenize(input);
+    let tokens: Vec<Token> = tokenize(input).collect();
 
-    let mut cursor = AstCursor::new(&source, Box::new(tokens));
+    let mut cursor = AstCursor::new(&source, Box::new(tokens.into_iter()));
 
     let expected = vec![
         expr!(ExprKind::Int(123), span!(0, 3)),
@@ -65,7 +65,7 @@ fn test_parser_primary() {
 fn test_word_to_string_format_prefix() {
     let source = "f\"text\"";
     let pref = StrPrefix::Format;
-    let token = Token::new(TokenKind::Literal(LiteralKind::String(pref)), 7);
+    let token = Token::new(TokenKind::Literal(LiteralKind::String(pref)), 0, 7);
 
     let result = word_to_string(source, token, 0, pref);
 
@@ -79,7 +79,7 @@ fn test_word_to_string_format_prefix() {
 fn test_word_to_string_no_prefix() {
     let source = "\"some\"";
     let pref = StrPrefix::No;
-    let token = Token::new(TokenKind::Literal(LiteralKind::String(pref)), 6);
+    let token = Token::new(TokenKind::Literal(LiteralKind::String(pref)), 0, 6);
 
     let result = word_to_string(source, token, 0, pref);
 
@@ -93,7 +93,7 @@ fn test_word_to_string_no_prefix() {
 fn test_word_to_char_simple() {
     let source = "'c'";
     let lit = LiteralKind::Char;
-    let token = Token::new(TokenKind::Literal(lit), 3);
+    let token = Token::new(TokenKind::Literal(lit), 0, 3);
 
     let result = word_to_char(source, token, 0);
 
@@ -104,7 +104,7 @@ fn test_word_to_char_simple() {
 fn test_word_to_char_escape() {
     let source = "'\\t'";
     let lit = LiteralKind::Char;
-    let token = Token::new(TokenKind::Literal(lit), 4);
+    let token = Token::new(TokenKind::Literal(lit), 0, 4);
 
     let result = word_to_char(source, token, 0);
 
@@ -114,12 +114,12 @@ fn test_word_to_char_escape() {
 #[test]
 fn test_word_to_int() {
     let source = "123";
-    let token = Token::new(TokenKind::Literal(LiteralKind::Int), 3);
+    let token = Token::new(TokenKind::Literal(LiteralKind::Int), 0, 3);
     let result = word_to_int(source, token, 0);
     assert_eq!(result, Ok(expr!(ExprKind::Int(123), span!(0, 3))));
 
     let source = "abc";
-    let token = Token::new(TokenKind::Literal(LiteralKind::Int), 3);
+    let token = Token::new(TokenKind::Literal(LiteralKind::Int), 0, 3);
     let result = word_to_int(source, token, 0);
     assert!(result.is_err());
 }
@@ -127,15 +127,16 @@ fn test_word_to_int() {
 #[test]
 fn test_word_to_float() {
     let source = "3.14";
-    let token = Token::new(TokenKind::Literal(LiteralKind::Float), 4);
+    let token = Token::new(TokenKind::Literal(LiteralKind::Float), 0, 4);
     let result = word_to_float(source, token, 0);
     assert_eq!(result, Ok(expr!(ExprKind::Float(3.14), span!(0, 4))));
 
     let source = "abc";
-    let token = Token::new(TokenKind::Literal(LiteralKind::Float), 3);
+    let token = Token::new(TokenKind::Literal(LiteralKind::Float), 0, 3);
     let result = word_to_float(source, token, 0);
     assert!(result.is_err());
 }
+
 #[test]
 fn test_escape_symbol() {
     let result = escape_symbol("\\t", 0, 2);
